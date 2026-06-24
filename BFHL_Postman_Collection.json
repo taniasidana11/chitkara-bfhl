@@ -1,0 +1,794 @@
+{
+  "info": {
+    "name": "BFHL Hierarchy API — 30+ Test Cases",
+    "_postman_id": "bfhl-chitkara-test-suite",
+    "description": "Comprehensive test suite for the Chitkara Full Stack Engineering Challenge POST /bfhl endpoint.\nCovers: single tree, multiple trees, duplicates, invalid formats, self-loops, empty strings, whitespace, cycles, multi-cycles, multi-parent/diamond, mixed data, large datasets, hidden edge cases.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001",
+      "type": "string",
+      "description": "Change to your hosted API URL for production testing"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 — Spec Example (Full Integration)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"data\":[\"A->B\",\"A->C\",\"B->D\",\"C->E\",\"E->F\",\"X->Y\",\"Y->Z\",\"Z->X\",\"P->Q\",\"Q->R\",\"G->H\",\"G->H\",\"G->I\",\"hello\",\"1->2\",\"A->\"]}"
+        }
+      },
+      "description": "The exact example from the spec. Tests full pipeline: 3 acyclic trees, 1 cycle, 1 duplicate, 3 invalid entries.",
+      "_testInfo": {
+        "testName": "Spec Example — Full Integration",
+        "reason": "Baseline correctness test. Must match expected output exactly.",
+        "expectedOutput": {
+          "hierarchies_count": 4,
+          "invalid_entries": ["hello","1->2","A->"],
+          "duplicate_edges": ["G->H"],
+          "summary": {"total_trees":3,"total_cycles":1,"largest_tree_root":"A"}
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Status 200', () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test('has user_id', () => pm.expect(r.user_id).to.be.a('string').and.match(/^[a-z]+_\\d{8}$/));",
+              "pm.test('has email_id', () => pm.expect(r.email_id).to.be.a('string').and.include('@'));",
+              "pm.test('4 hierarchies', () => pm.expect(r.hierarchies).to.have.length(4));",
+              "pm.test('3 invalid entries', () => pm.expect(r.invalid_entries).to.have.length(3));",
+              "pm.test('1 duplicate edge', () => pm.expect(r.duplicate_edges).to.have.length(1));",
+              "pm.test('duplicate is G->H', () => pm.expect(r.duplicate_edges[0]).to.equal('G->H'));",
+              "pm.test('total_trees = 3', () => pm.expect(r.summary.total_trees).to.equal(3));",
+              "pm.test('total_cycles = 1', () => pm.expect(r.summary.total_cycles).to.equal(1));",
+              "pm.test('largest_tree_root = A', () => pm.expect(r.summary.largest_tree_root).to.equal('A'));",
+              "const aHier = r.hierarchies.find(h => h.root === 'A');",
+              "pm.test('Tree A depth = 4', () => pm.expect(aHier.depth).to.equal(4));",
+              "pm.test('Tree A has no has_cycle', () => pm.expect(aHier.has_cycle).to.be.undefined);",
+              "const xHier = r.hierarchies.find(h => h.root === 'X');",
+              "pm.test('X has_cycle = true', () => pm.expect(xHier.has_cycle).to.equal(true));",
+              "pm.test('X tree = {}', () => pm.expect(Object.keys(xHier.tree)).to.have.length(0));",
+              "pm.test('X has no depth', () => pm.expect(xHier.depth).to.be.undefined);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 — Single Linear Tree (A->B->C->D)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"B->C\",\"C->D\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Single Linear Tree",
+        "reason": "Verify depth calculation on a straight chain. Expected depth = 4.",
+        "expectedOutput": {"hierarchies":[{"root":"A","depth":4}],"invalid_entries":[],"duplicate_edges":[],"summary":{"total_trees":1,"total_cycles":0,"largest_tree_root":"A"}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('root = A', () => pm.expect(r.hierarchies[0].root).to.equal('A'));",
+        "pm.test('depth = 4', () => pm.expect(r.hierarchies[0].depth).to.equal(4));",
+        "pm.test('no cycles', () => pm.expect(r.summary.total_cycles).to.equal(0));",
+        "pm.test('no invalid', () => pm.expect(r.invalid_entries).to.have.length(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "03 — Multiple Independent Trees",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"C->D\",\"E->F\",\"G->H\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Multiple Independent Trees",
+        "reason": "Each edge forms a separate tree. Tests multi-component detection.",
+        "expectedOutput": {"hierarchies_count":4,"summary":{"total_trees":4,"total_cycles":0}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('4 hierarchies', () => pm.expect(r.hierarchies).to.have.length(4));",
+        "pm.test('total_trees = 4', () => pm.expect(r.summary.total_trees).to.equal(4));",
+        "pm.test('total_cycles = 0', () => pm.expect(r.summary.total_cycles).to.equal(0));",
+        "r.hierarchies.forEach(h => pm.test('depth = 2 for ' + h.root, () => pm.expect(h.depth).to.equal(2)));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "04 — Simple Duplicate Edge",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"A->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Simple Duplicate Edge",
+        "reason": "Same edge twice — second goes to duplicate_edges.",
+        "expectedOutput": {"duplicate_edges":["A->B"],"hierarchies_count":1}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 duplicate edge', () => pm.expect(r.duplicate_edges).to.have.length(1));",
+        "pm.test('duplicate is A->B', () => pm.expect(r.duplicate_edges[0]).to.equal('A->B'));",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "05 — Triple Duplicate (Only One in duplicate_edges)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"A->B\",\"A->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Triple Duplicate",
+        "reason": "Spec says: duplicate_edges contains each duplicate ONCE regardless of repetitions.",
+        "expectedOutput": {"duplicate_edges":["A->B"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('only 1 duplicate entry', () => pm.expect(r.duplicate_edges).to.have.length(1));",
+        "pm.test('correct duplicate', () => pm.expect(r.duplicate_edges[0]).to.equal('A->B'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "06 — Self-Loop A->A (Invalid)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->A\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Self-Loop",
+        "reason": "Spec explicitly states A->A is invalid. Must go to invalid_entries, not create a cycle hierarchy.",
+        "expectedOutput": {"invalid_entries":["A->A"],"hierarchies":[]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 invalid entry', () => pm.expect(r.invalid_entries).to.have.length(1));",
+        "pm.test('self-loop in invalid', () => pm.expect(r.invalid_entries[0]).to.equal('A->A'));",
+        "pm.test('0 hierarchies', () => pm.expect(r.hierarchies).to.have.length(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "07 — Multiple Self-Loops",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->A\",\"B->B\",\"C->C\",\"A->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Multiple Self-Loops with Valid Edge",
+        "reason": "All self-loops invalid, A->B valid and forms a tree.",
+        "expectedOutput": {"invalid_entries":["A->A","B->B","C->C"],"hierarchies_count":1}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('3 invalid entries', () => pm.expect(r.invalid_entries).to.have.length(3));",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('root = A', () => pm.expect(r.hierarchies[0].root).to.equal('A'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "08 — Empty String in Data",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Empty String",
+        "reason": "Empty string must go to invalid_entries.",
+        "expectedOutput": {"invalid_entries":[""],"hierarchies":[]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 invalid entry', () => pm.expect(r.invalid_entries).to.have.length(1));",
+        "pm.test('empty string in invalid', () => pm.expect(r.invalid_entries[0]).to.equal(''));",
+        "pm.test('0 hierarchies', () => pm.expect(r.hierarchies).to.have.length(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "09 — Whitespace-Only Strings",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"   \",\"\\t\",\"  A->B  \"]}"}
+      },
+      "_testInfo": {
+        "testName": "Whitespace Trimming",
+        "reason": "Spec says trim whitespace first then validate. ' A->B ' must be treated as A->B (valid). Whitespace-only strings are invalid.",
+        "expectedOutput": {"invalid_entries_count":2,"hierarchies_count":1}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('2 invalid entries (whitespace-only)', () => pm.expect(r.invalid_entries).to.have.length(2));",
+        "pm.test('1 hierarchy from trimmed A->B', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('root = A', () => pm.expect(r.hierarchies[0].root).to.equal('A'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "10 — Simple Cycle (A->B->C->A)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"B->C\",\"C->A\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Simple Cycle",
+        "reason": "3-node cycle. All nodes are children → pure cycle. Root = lexicographically smallest = A.",
+        "expectedOutput": {"hierarchies":[{"root":"A","tree":{},"has_cycle":true}],"summary":{"total_trees":0,"total_cycles":1}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('has_cycle = true', () => pm.expect(r.hierarchies[0].has_cycle).to.equal(true));",
+        "pm.test('tree = {}', () => pm.expect(Object.keys(r.hierarchies[0].tree)).to.have.length(0));",
+        "pm.test('no depth field', () => pm.expect(r.hierarchies[0].depth).to.be.undefined);",
+        "pm.test('total_cycles = 1', () => pm.expect(r.summary.total_cycles).to.equal(1));",
+        "pm.test('total_trees = 0', () => pm.expect(r.summary.total_trees).to.equal(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "11 — Multiple Cycles in Separate Components",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"B->A\",\"C->D\",\"D->C\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Multiple Cycles",
+        "reason": "Two separate cyclic components. Both should appear with has_cycle=true.",
+        "expectedOutput": {"summary":{"total_trees":0,"total_cycles":2}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('2 hierarchies', () => pm.expect(r.hierarchies).to.have.length(2));",
+        "pm.test('total_cycles = 2', () => pm.expect(r.summary.total_cycles).to.equal(2));",
+        "pm.test('total_trees = 0', () => pm.expect(r.summary.total_trees).to.equal(0));",
+        "r.hierarchies.forEach(h => pm.test('has_cycle true for ' + h.root, () => pm.expect(h.has_cycle).to.equal(true)));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "12 — Diamond / Multi-Parent Node",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->D\",\"B->D\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Diamond Multi-Parent",
+        "reason": "D has two parents A and B. First-encountered parent (A) wins. B->D is silently discarded. B becomes a standalone root.",
+        "expectedOutput": {"hierarchies_count":2,"note":"A has child D; B has no children"}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('2 hierarchies', () => pm.expect(r.hierarchies).to.have.length(2));",
+        "const a = r.hierarchies.find(h => h.root === 'A');",
+        "const b = r.hierarchies.find(h => h.root === 'B');",
+        "pm.test('A exists', () => pm.expect(a).to.not.be.undefined);",
+        "pm.test('B exists', () => pm.expect(b).to.not.be.undefined);",
+        "pm.test('A has D as child', () => pm.expect(a.tree.A).to.have.property('D'));",
+        "pm.test('B has no D (discarded)', () => pm.expect(b.tree.B).to.deep.equal({}));",
+        "pm.test('no invalid entries', () => pm.expect(r.invalid_entries).to.have.length(0));",
+        "pm.test('no duplicate edges', () => pm.expect(r.duplicate_edges).to.have.length(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "13 — Diamond with 3 Parents Competing",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->Z\",\"B->Z\",\"C->Z\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Multi-Parent 3-Way Competition",
+        "reason": "Z has 3 parents. Only first (A) wins. B and C become standalone roots.",
+        "expectedOutput": {"hierarchies_count":3}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('3 hierarchies', () => pm.expect(r.hierarchies).to.have.length(3));",
+        "const a = r.hierarchies.find(h => h.root === 'A');",
+        "pm.test('A has Z', () => pm.expect(a.tree.A).to.have.property('Z'));",
+        "const b = r.hierarchies.find(h => h.root === 'B');",
+        "pm.test('B has no Z', () => pm.expect(b.tree.B).to.deep.equal({}));",
+        "pm.test('no invalid or duplicates', () => { pm.expect(r.invalid_entries).to.have.length(0); pm.expect(r.duplicate_edges).to.have.length(0); });"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "14 — Invalid: Not A->B Format ('hello')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"hello\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Plain Word",
+        "reason": "'hello' has no '->' separator and no uppercase single-char format.",
+        "expectedOutput": {"invalid_entries":["hello"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 invalid', () => pm.expect(r.invalid_entries).to.have.length(1));",
+        "pm.test('hello in invalid', () => pm.expect(r.invalid_entries[0]).to.equal('hello'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "15 — Invalid: Numeric Nodes ('1->2')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"1->2\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Numeric Nodes",
+        "reason": "Spec requires single uppercase letter A-Z. Numbers are invalid.",
+        "expectedOutput": {"invalid_entries":["1->2"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1->2 in invalid', () => pm.expect(r.invalid_entries).to.include('1->2'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "16 — Invalid: Multi-Character Parent ('AB->C')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"AB->C\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Multi-Char Node",
+        "reason": "Spec requires SINGLE uppercase letter. 'AB' is two chars.",
+        "expectedOutput": {"invalid_entries":["AB->C"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('AB->C in invalid', () => pm.expect(r.invalid_entries).to.include('AB->C'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "17 — Invalid: Wrong Separator ('A-B')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A-B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Wrong Separator",
+        "reason": "Separator must be '->' not '-'.",
+        "expectedOutput": {"invalid_entries":["A-B"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('A-B in invalid', () => pm.expect(r.invalid_entries).to.include('A-B'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "18 — Invalid: Missing Child ('A->')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Missing Child Node",
+        "reason": "'A->' has no child node.",
+        "expectedOutput": {"invalid_entries":["A->"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('A-> in invalid', () => pm.expect(r.invalid_entries).to.include('A->'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "19 — Invalid: Missing Parent ('->B')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Missing Parent Node",
+        "reason": "'->B' has no parent node.",
+        "expectedOutput": {"invalid_entries":["->B"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('->B in invalid', () => pm.expect(r.invalid_entries).to.include('->B'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "20 — Invalid: Lowercase Nodes ('a->b')",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"a->b\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Invalid — Lowercase Nodes",
+        "reason": "Spec requires uppercase A-Z only.",
+        "expectedOutput": {"invalid_entries":["a->b"]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('a->b in invalid', () => pm.expect(r.invalid_entries).to.include('a->b'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "21 — Empty Data Array",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[]}"}
+      },
+      "_testInfo": {
+        "testName": "Empty Data Array",
+        "reason": "Completely empty input. All arrays should be empty, summary zeros.",
+        "expectedOutput": {"hierarchies":[],"invalid_entries":[],"duplicate_edges":[],"summary":{"total_trees":0,"total_cycles":0,"largest_tree_root":""}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('empty hierarchies', () => pm.expect(r.hierarchies).to.have.length(0));",
+        "pm.test('empty invalid', () => pm.expect(r.invalid_entries).to.have.length(0));",
+        "pm.test('empty duplicates', () => pm.expect(r.duplicate_edges).to.have.length(0));",
+        "pm.test('total_trees = 0', () => pm.expect(r.summary.total_trees).to.equal(0));",
+        "pm.test('total_cycles = 0', () => pm.expect(r.summary.total_cycles).to.equal(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "22 — Missing Data Field (400 Error)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"nodes\":[\"A->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Missing data Field",
+        "reason": "Request without 'data' field must return 400 Bad Request.",
+        "expectedOutput": {"status":400}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 400', () => pm.response.to.have.status(400));",
+        "const r = pm.response.json();",
+        "pm.test('has error message', () => pm.expect(r.error).to.be.a('string'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "23 — Data is Not an Array (400 Error)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":\"A->B\"}"}
+      },
+      "_testInfo": {
+        "testName": "Data Not Array",
+        "reason": "data must be an array. String value must return 400.",
+        "expectedOutput": {"status":400}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 400', () => pm.response.to.have.status(400));",
+        "const r = pm.response.json();",
+        "pm.test('error field present', () => pm.expect(r).to.have.property('error'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "24 — Mixed Valid and Invalid",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"hello\",\"B->C\",\"1->2\",\"A->A\",\"AB->C\",\"C->D\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Mixed Valid and Invalid",
+        "reason": "Tests that valid entries build tree correctly while invalids are isolated.",
+        "expectedOutput": {"hierarchies_count":1,"invalid_count":4,"depth":4}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('4 invalid entries', () => pm.expect(r.invalid_entries).to.have.length(4));",
+        "pm.test('depth = 4 (A->B->C->D)', () => pm.expect(r.hierarchies[0].depth).to.equal(4));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "25 — Largest Tree Tiebreaker (Lex Smaller Root Wins)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"Z->Y\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Tiebreaker — Lex Smaller Root",
+        "reason": "Both trees have depth 2. Tiebreaker = lex smallest root = A.",
+        "expectedOutput": {"summary":{"largest_tree_root":"A"}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('2 hierarchies', () => pm.expect(r.hierarchies).to.have.length(2));",
+        "pm.test('largest_tree_root = A (tiebreaker)', () => pm.expect(r.summary.largest_tree_root).to.equal('A'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "26 — Pure Cycle with Lex Root Selection",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"Z->Y\",\"Y->X\",\"X->Z\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Pure Cycle — Lex Root Selection",
+        "reason": "All nodes are children in cycle Z->Y->X->Z. Root = lex smallest = X.",
+        "expectedOutput": {"hierarchies":[{"root":"X","has_cycle":true}]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('root = X (lex smallest)', () => pm.expect(r.hierarchies[0].root).to.equal('X'));",
+        "pm.test('has_cycle = true', () => pm.expect(r.hierarchies[0].has_cycle).to.equal(true));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "27 — Cycle + Valid Tree in Same Input",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"B->A\",\"C->D\",\"D->E\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Mixed Cycle and Tree",
+        "reason": "A->B->A is a cycle. C->D->E is a valid tree depth 3.",
+        "expectedOutput": {"summary":{"total_trees":1,"total_cycles":1,"largest_tree_root":"C"}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('total_trees = 1', () => pm.expect(r.summary.total_trees).to.equal(1));",
+        "pm.test('total_cycles = 1', () => pm.expect(r.summary.total_cycles).to.equal(1));",
+        "pm.test('largest_tree_root = C', () => pm.expect(r.summary.largest_tree_root).to.equal('C'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "28 — All Invalid Entries",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"hello\",\"world\",\"1->2\",\"AB->C\",\"A-B\",\"A->A\",\"\"]}"}
+      },
+      "_testInfo": {
+        "testName": "All Invalid — No Valid Edges",
+        "reason": "All entries are invalid. Hierarchies should be empty.",
+        "expectedOutput": {"hierarchies":[],"invalid_entries_count":7}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('0 hierarchies', () => pm.expect(r.hierarchies).to.have.length(0));",
+        "pm.test('7 invalid entries', () => pm.expect(r.invalid_entries).to.have.length(7));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "29 — Large Dataset (26-Node Full Alphabet Chain)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"B->C\",\"C->D\",\"D->E\",\"E->F\",\"F->G\",\"G->H\",\"H->I\",\"I->J\",\"J->K\",\"K->L\",\"L->M\",\"M->N\",\"N->O\",\"O->P\",\"P->Q\",\"Q->R\",\"R->S\",\"S->T\",\"T->U\",\"U->V\",\"V->W\",\"W->X\",\"X->Y\",\"Y->Z\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Large Dataset — Full Alphabet Chain",
+        "reason": "25 edges forming one chain. Tests depth = 26 and performance.",
+        "expectedOutput": {"hierarchies_count":1,"depth":26,"summary":{"largest_tree_root":"A"}}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Response under 3s', () => pm.expect(pm.response.responseTime).to.be.below(3000));",
+        "const r = pm.response.json();",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('depth = 26', () => pm.expect(r.hierarchies[0].depth).to.equal(26));",
+        "pm.test('root = A', () => pm.expect(r.hierarchies[0].root).to.equal('A'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "30 — Large Dataset (50 Edges, Multiple Trees)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"A->C\",\"B->D\",\"B->E\",\"C->F\",\"C->G\",\"D->H\",\"D->I\",\"E->J\",\"E->K\",\"F->L\",\"F->M\",\"G->N\",\"G->O\",\"H->P\",\"I->Q\",\"J->R\",\"K->S\",\"L->T\",\"M->U\",\"N->V\",\"O->W\",\"P->X\",\"Q->Y\",\"R->Z\",\"S->A\",\"T->B\",\"U->C\",\"V->D\",\"W->E\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Large Dataset — Mixed Trees with Cycles",
+        "reason": "Large dataset with cross-component edges. Tests performance and correctness under load.",
+        "expectedOutput": {"status":200,"responseTime_under_3s":true}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('Response under 3s', () => pm.expect(pm.response.responseTime).to.be.below(3000));",
+        "const r = pm.response.json();",
+        "pm.test('has hierarchies array', () => pm.expect(r.hierarchies).to.be.an('array'));",
+        "pm.test('has summary', () => pm.expect(r.summary).to.have.all.keys('total_trees','total_cycles','largest_tree_root'));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "31 — has_cycle NOT present when false (Omission Test)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "has_cycle Omitted for Non-Cyclic Trees",
+        "reason": "Spec says: for non-cyclic trees, omit has_cycle entirely (do NOT return false).",
+        "expectedOutput": {"has_cycle":"MUST BE UNDEFINED (not false)"}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('has_cycle is undefined (not false)', () => pm.expect(r.hierarchies[0].has_cycle).to.be.undefined);",
+        "pm.test('depth is present', () => pm.expect(r.hierarchies[0].depth).to.equal(2));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "32 — Single Node Tree (no edges from it)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"C->D\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Depth-1 Single Node Check",
+        "reason": "Leaf nodes have depth 1 on their own but here A->B gives depth 2 from A.",
+        "expectedOutput": {"note":"Each pair has depth 2"}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('2 hierarchies', () => pm.expect(r.hierarchies).to.have.length(2));",
+        "r.hierarchies.forEach(h => pm.test('depth 2 for ' + h.root, () => pm.expect(h.depth).to.equal(2)));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "33 — CORS Headers Present",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}, {"key": "Origin", "value": "https://different-origin.com"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\"]}"}
+      },
+      "_testInfo": {
+        "testName": "CORS Headers Verification",
+        "reason": "Spec requires CORS enabled. Evaluator calls from different origin.",
+        "expectedOutput": {"header":"Access-Control-Allow-Origin must be present"}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "pm.test('CORS header present', () => pm.expect(pm.response.headers.get('Access-Control-Allow-Origin')).to.not.be.null);"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "34 — Duplicate After Multi-Parent Discard (Hidden Edge Case)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->D\",\"B->D\",\"A->D\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Duplicate After Multi-Parent",
+        "reason": "A->D appears twice (positions 0 and 2). B->D discarded (multi-parent). Second A->D goes to duplicate_edges. B->D is NOT in duplicate_edges (it was discarded silently).",
+        "expectedOutput": {"duplicate_edges":["A->D"],"invalid_entries":[]}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 duplicate (A->D)', () => pm.expect(r.duplicate_edges).to.have.length(1));",
+        "pm.test('duplicate is A->D not B->D', () => pm.expect(r.duplicate_edges[0]).to.equal('A->D'));",
+        "pm.test('no invalid entries', () => pm.expect(r.invalid_entries).to.have.length(0));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "35 — Wide Tree (One Root, Many Children)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "url": "{{baseUrl}}/bfhl",
+        "body": {"mode": "raw", "raw": "{\"data\":[\"A->B\",\"A->C\",\"A->D\",\"A->E\",\"A->F\",\"A->G\",\"A->H\",\"A->I\",\"A->J\"]}"}
+      },
+      "_testInfo": {
+        "testName": "Wide Tree",
+        "reason": "One root with 9 children. Tests that all children appear in tree, depth = 2.",
+        "expectedOutput": {"depth":2,"hierarchies_count":1}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));",
+        "const r = pm.response.json();",
+        "pm.test('1 hierarchy', () => pm.expect(r.hierarchies).to.have.length(1));",
+        "pm.test('depth = 2', () => pm.expect(r.hierarchies[0].depth).to.equal(2));",
+        "const children = Object.keys(r.hierarchies[0].tree.A);",
+        "pm.test('9 children', () => pm.expect(children).to.have.length(9));"
+      ],"type":"text/javascript"}}]
+    },
+    {
+      "name": "36 — Health Check GET /",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/"
+      },
+      "_testInfo": {
+        "testName": "Health Check Endpoint",
+        "reason": "GET / should return a 200 status indicating server is up.",
+        "expectedOutput": {"status":200}
+      },
+      "event": [{"listen":"test","script":{"exec":[
+        "pm.test('Status 200', () => pm.response.to.have.status(200));"
+      ],"type":"text/javascript"}}]
+    }
+  ]
+}
